@@ -12,6 +12,7 @@ import {mountNodeRoutes} from './routes.js';
 
 const PLUGIN_NAME = 'grid-node';
 
+/** Registers this Appium server as a Selenium Grid 4 node (see README for options). */
 export class GridNodePlugin extends BasePlugin {
   /** Hook only used to grab the umbrella driver; it does not alter session creation */
   async createSession(next: () => Promise<unknown>, driver: unknown): Promise<unknown> {
@@ -19,6 +20,7 @@ export class GridNodePlugin extends BasePlugin {
     return await next();
   }
 
+  /** Mounts the Grid node routes and starts registration once the HTTP server is listening. */
   static async updateServer(
     expressApp: Express,
     httpServer: AppiumServer,

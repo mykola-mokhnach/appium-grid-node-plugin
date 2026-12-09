@@ -2,6 +2,7 @@ import {Publisher, Subscriber} from 'zeromq';
 
 import {log} from './logger.js';
 
+/** Callback invoked with the parsed JSON payload of a received event. */
 export type EventHandler = (data: unknown) => void;
 
 /**
@@ -15,6 +16,12 @@ export class GridEventBus {
   private readonly seen = new Set<string>();
   private closed = false;
 
+  /**
+   * @param hubHost - Host of the Grid hub
+   * @param publishPort - Hub publish port (the node subscribes to it)
+   * @param subscribePort - Hub subscribe port (the node publishes to it)
+   * @param secret - Registration secret; events with another secret are dropped
+   */
   constructor(
     private readonly hubHost: string,
     private readonly publishPort: number,
@@ -22,10 +29,12 @@ export class GridEventBus {
     private readonly secret: string,
   ) {}
 
+  /** Registers a handler for an event; call before {@link start}. */
   on(eventName: string, handler: EventHandler): void {
     this.handlers.set(eventName, [...(this.handlers.get(eventName) ?? []), handler]);
   }
 
+  /** Connects both sockets and begins dispatching received events. */
   start(): void {
     // The hub publishes on `publishPort` (we subscribe) and listens on `subscribePort` (we publish)
     this.sub.connect(`tcp://${this.hubHost}:${this.publishPort}`);
@@ -34,10 +43,12 @@ export class GridEventBus {
     void this.pump();
   }
 
+  /** Publishes an event to the hub. */
   async fire(eventName: string, data: unknown): Promise<void> {
     await this.pub.send([eventName, JSON.stringify(this.secret), crypto.randomUUID(), JSON.stringify(data)]);
   }
 
+  /** Closes both sockets and stops event dispatching. */
   async close(): Promise<void> {
     this.closed = true;
     this.pub.close();

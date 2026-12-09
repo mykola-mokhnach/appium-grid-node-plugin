@@ -1,3 +1,4 @@
+/** JSON schema of the plugin args (`appium.schema` in package.json). */
 const schema = {
   type: 'object',
   title: 'Grid Node Plugin Configuration',

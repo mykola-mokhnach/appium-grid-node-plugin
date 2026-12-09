@@ -11,16 +11,20 @@ const NOT_CREATED = 'org.openqa.selenium.SessionNotCreatedException';
 
 /** Minimal view of the local Appium server the node delegates to */
 export interface AppiumClient {
+  /** Creates a session; returns Appium's raw HTTP status and response body */
   createSession(caps: Caps): Promise<{status: number; body: string}>;
   /** Returns the subset of the given session ids that are still active in Appium */
   filterActive(ids: string[]): Promise<Set<string>>;
+  /** Deletes the session in Appium */
   deleteSession(id: string): Promise<void>;
 }
 
+/** Response body of `POST /se/grid/node/session`: either the created session or an exception. */
 export type NewSessionResult =
   | {value: {sessionResponse: {downstreamEncodedResponse: string; session: Record<string, unknown>}}}
   | {value: {exception: {error: string; message: string}}};
 
+/** A Grid 4 node backed by the local Appium server: owns slots, registration and session bookkeeping. */
 export class GridNode {
   readonly id = crypto.randomUUID();
   private readonly slots: SlotInfo[];
@@ -28,6 +32,12 @@ export class GridNode {
   private draining = false;
   private timers: NodeJS.Timeout[] = [];
 
+  /**
+   * @param config - Resolved plugin configuration
+   * @param bus - Event bus used to talk to the hub
+   * @param appium - Client for the local Appium server
+   * @param version - Version string reported to the Grid
+   */
   constructor(
     private readonly config: GridNodeConfig,
     private readonly bus: GridEventBus,
@@ -37,10 +47,12 @@ export class GridNode {
     this.slots = config.stereotypes.map((stereotype) => ({id: crypto.randomUUID(), stereotype, session: null}));
   }
 
+  /** True once the hub has acknowledged this node with `node-added`. */
   get isRegistered(): boolean {
     return this.registered;
   }
 
+  /** True while the node refuses new sessions and waits for active ones to end. */
   get isDraining(): boolean {
     return this.draining;
   }
@@ -59,6 +71,7 @@ export class GridNode {
     this.timers.push(setInterval(() => void this.heartbeat(), this.config.heartbeatPeriodSec * 1000).unref());
   }
 
+  /** Stops the loops, announces removal if registered and closes the event bus. */
   async stop(): Promise<void> {
     this.timers.forEach(clearInterval);
     this.timers = [];
@@ -90,6 +103,7 @@ export class GridNode {
     };
   }
 
+  /** Handles a Grid `CreateSessionRequest` by creating a session in the first free matching slot. */
   async newSession(request: {capabilities?: Caps; desiredCapabilities?: Caps}): Promise<NewSessionResult> {
     const caps = request.capabilities ?? request.desiredCapabilities ?? {};
     const slot = this.draining ? undefined : this.slots.find((s) => !s.session && matches(s.stereotype, caps));
@@ -121,15 +135,18 @@ export class GridNode {
     }
   }
 
+  /** Returns the Grid `Session` for the id, or null if this node does not own it. */
   getSession(id: string): Record<string, unknown> | null {
     const slot = this.findSlot(id);
     return slot?.session ? this.toGridSession(slot, slot.session) : null;
   }
 
+  /** True if the session runs on this node. */
   isSessionOwner(id: string): boolean {
     return Boolean(this.findSlot(id));
   }
 
+  /** Deletes the session in Appium and releases its slot; no-op for unknown ids. */
   async stopSession(id: string): Promise<void> {
     if (!this.findSlot(id)) {
       return;
@@ -138,6 +155,7 @@ export class GridNode {
     await this.reconcile();
   }
 
+  /** Stops accepting sessions; fires `node-drain-complete` once the active ones have ended. */
   async drain(): Promise<void> {
     this.draining = true;
     await this.bus.fire('node-drain-started', await this.status()).catch(() => {});
