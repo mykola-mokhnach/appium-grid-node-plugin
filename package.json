@@ -1,6 +1,6 @@
 {
   "name": "@appium/grid-node-plugin",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Appium plugin that registers the server as a native Selenium Grid 4 node (no relay process needed)",
   "keywords": [
     "appium",
