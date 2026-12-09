@@ -1,5 +1,6 @@
-import fs from 'node:fs';
 import os from 'node:os';
+
+import {fs} from 'appium/support.js';
 
 import type {GridNodeConfig, Caps} from '../common/types.js';
 
@@ -23,11 +24,11 @@ export function loopbackUrl({host, port, basePath, secure}: ServerAddress): stri
 }
 
 /** Reads plugin args (cli/config file) with `GRID_NODE_*` env fallbacks. */
-export function resolveConfig(args: Record<string, any>, server: ServerAddress): GridNodeConfig {
+export async function resolveConfig(args: Record<string, any>, server: ServerAddress): Promise<GridNodeConfig> {
   const {host, port, basePath, secure} = server;
   const stereotypesFile: string | undefined = args['stereotypes-file'] ?? process.env.GRID_NODE_STEREOTYPES_FILE;
   const stereotypes: Caps[] =
-    (stereotypesFile && readStereotypesFile(stereotypesFile)) ||
+    (stereotypesFile && (await readStereotypesFile(stereotypesFile))) ||
     args.stereotypes ||
     parseJsonEnv(process.env.GRID_NODE_STEREOTYPES) ||
     [];
@@ -55,9 +56,9 @@ export function resolveConfig(args: Record<string, any>, server: ServerAddress):
 }
 
 /** Reads a JSON array of capabilities; returns null if the file is unreadable, malformed or empty. */
-export function readStereotypesFile(path: string): Caps[] | null {
+export async function readStereotypesFile(path: string): Promise<Caps[] | null> {
   try {
-    const parsed = JSON.parse(fs.readFileSync(path, 'utf8'));
+    const parsed = JSON.parse(await fs.readFile(path, 'utf8'));
     return Array.isArray(parsed) && parsed.length && parsed.every((x) => x && typeof x === 'object') ? parsed : null;
   } catch {
     return null;

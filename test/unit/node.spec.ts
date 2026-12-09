@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync, writeFileSync} from 'node:fs';
+import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe, it} from 'node:test';
@@ -200,9 +200,9 @@ describe('session-closed reasons', () => {
 });
 
 describe('resolveConfig', () => {
-  it('brackets an IPv6 address in the default node-uri', () => {
+  it('brackets an IPv6 address in the default node-uri', async () => {
     const server = {host: 'fe80::1', port: 4723, basePath: '', secure: false};
-    const config = resolveConfig({stereotypes: [{platformName: 'Fake'}]}, server);
+    const config = await resolveConfig({stereotypes: [{platformName: 'Fake'}]}, server);
     assert.equal(config.nodeUri, 'http://[fe80::1]:4723');
   });
 });
@@ -240,17 +240,19 @@ describe('GridNode.setStereotypes', () => {
 });
 
 describe('readStereotypesFile', () => {
-  it('returns null for missing, malformed or empty files', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'grid-node-'));
-    const write = (name: string, content: string) => {
+  it('returns null for missing, malformed or empty files', async () => {
+    const dir = await fs.mkdtemp(join(tmpdir(), 'grid-node-'));
+    const write = async (name: string, content: string) => {
       const path = join(dir, name);
-      writeFileSync(path, content);
+      await fs.writeFile(path, content);
       return path;
     };
-    assert.equal(readStereotypesFile(join(dir, 'missing.json')), null);
-    assert.equal(readStereotypesFile(write('bad.json', '{nope')), null);
-    assert.equal(readStereotypesFile(write('empty.json', '[]')), null);
-    assert.deepEqual(readStereotypesFile(write('ok.json', '[{"platformName":"Fake"}]')), [{platformName: 'Fake'}]);
+    assert.equal(await readStereotypesFile(join(dir, 'missing.json')), null);
+    assert.equal(await readStereotypesFile(await write('bad.json', '{nope')), null);
+    assert.equal(await readStereotypesFile(await write('empty.json', '[]')), null);
+    assert.deepEqual(await readStereotypesFile(await write('ok.json', '[{"platformName":"Fake"}]')), [
+      {platformName: 'Fake'},
+    ]);
   });
 });
 

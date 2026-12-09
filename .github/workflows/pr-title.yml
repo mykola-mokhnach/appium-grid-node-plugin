@@ -5,6 +5,9 @@ on:
 
 jobs:
   lint:
+    permissions:
+      contents: read
+      pull-requests: read
     uses: appium/appium-workflows/.github/workflows/pr-title.yml@main
     with:
       config-preset: angular
