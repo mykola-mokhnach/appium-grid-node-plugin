@@ -36,5 +36,7 @@ jobs:
       run: npm run lint
     - name: Run format check
       run: npm run format:check
+    - name: Check the architecture
+      run: npm run arch
     - name: Run unit tests
       run: npm run test
