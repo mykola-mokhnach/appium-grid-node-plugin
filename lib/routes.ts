@@ -35,9 +35,16 @@ export function mountNodeRoutes(
       const node_ = await node.status();
       const send = res.send.bind(res);
       res.send = ((body: unknown) => {
-        const parsed = typeof body === 'string' ? JSON.parse(body) : body;
-        parsed.value = {...parsed.value, registered: node.isRegistered, node: node_};
-        return send(JSON.stringify(parsed));
+        try {
+          const parsed = typeof body === 'string' ? JSON.parse(body) : null;
+          if (res.statusCode < 300 && parsed && typeof parsed.value === 'object') {
+            parsed.value = {...parsed.value, registered: node.isRegistered, node: node_};
+            return send(JSON.stringify(parsed));
+          }
+        } catch {
+          // not JSON: fall through to the original body
+        }
+        return send(body as string);
       }) as typeof res.send;
       next();
     } catch (e) {

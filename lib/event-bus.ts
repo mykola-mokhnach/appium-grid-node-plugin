@@ -57,33 +57,46 @@ export class GridEventBus {
 
   private async pump(): Promise<void> {
     try {
-      for await (const [name, secret, id, data] of this.sub) {
-        const eventName = name.toString();
-        const handlers = this.handlers.get(eventName);
-        const eventId = id.toString();
-        if (!handlers || this.seen.has(eventId)) {
-          continue;
-        }
-        if (this.secret !== parseSecret(secret.toString())) {
-          log.debug(`Rejecting '${eventName}' event with a mismatching secret`);
-          continue;
-        }
-        this.seen.add(eventId);
-        if (this.seen.size > 128) {
-          this.seen.delete(this.seen.values().next().value as string);
-        }
-        const payload = JSON.parse(data.toString());
-        for (const handler of handlers) {
-          try {
-            handler(payload);
-          } catch (e) {
-            log.warn(`Handler of '${eventName}' failed: ${(e as Error).message}`);
-          }
+      for await (const frames of this.sub) {
+        try {
+          this.dispatch(frames);
+        } catch (e) {
+          // A bad message must not end the subscription
+          log.warn(`Dropping a malformed event: ${(e as Error).message}`);
         }
       }
     } catch (e) {
       if (!this.closed) {
         log.error(`Event bus subscription stopped: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  private dispatch(frames: Buffer[]): void {
+    if (frames.length !== 4) {
+      throw new Error(`expected 4 frames, got ${frames.length}`);
+    }
+    const [name, secret, id, data] = frames;
+    const eventName = name.toString();
+    const handlers = this.handlers.get(eventName);
+    const eventId = id.toString();
+    if (!handlers || this.seen.has(eventId)) {
+      return;
+    }
+    if (this.secret !== parseSecret(secret.toString())) {
+      log.debug(`Rejecting '${eventName}' event with a mismatching secret`);
+      return;
+    }
+    this.seen.add(eventId);
+    if (this.seen.size > 128) {
+      this.seen.delete(this.seen.values().next().value as string);
+    }
+    const payload = JSON.parse(data.toString());
+    for (const handler of handlers) {
+      try {
+        handler(payload);
+      } catch (e) {
+        log.warn(`Handler of '${eventName}' failed: ${(e as Error).message}`);
       }
     }
   }

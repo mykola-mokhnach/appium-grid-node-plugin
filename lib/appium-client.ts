@@ -1,4 +1,5 @@
 import {activeSessionIds} from './driver-ref.js';
+import {request} from './http.js';
 import type {AppiumClient} from './node.js';
 import type {Caps} from './types.js';
 
@@ -9,22 +10,23 @@ export class LoopbackAppiumClient implements AppiumClient {
 
   /** Creates a session by posting the capabilities as `alwaysMatch` to `POST /session`. */
   async createSession(caps: Caps): Promise<{status: number; body: string}> {
-    const res = await fetch(`${this.baseUrl()}/session`, {
-      method: 'POST',
-      headers: {'content-type': 'application/json'},
-      body: JSON.stringify({capabilities: {alwaysMatch: caps}}),
-    });
-    return {status: res.status, body: await res.text()};
+    return await request(`${this.baseUrl()}/session`, 'POST', {capabilities: {alwaysMatch: caps}});
   }
 
-  /** Returns the subset of the ids that are still active in Appium. */
+  /** Returns the subset of the ids that are still active in Appium; throws if Appium's session table is unavailable. */
   async filterActive(ids: string[]): Promise<Set<string>> {
+    if (!ids.length) {
+      return new Set();
+    }
     const active = activeSessionIds();
+    if (!active) {
+      throw new Error("Appium's session table is unavailable");
+    }
     return new Set(ids.filter((id) => active.has(id)));
   }
 
   /** Deletes the session via `DELETE /session/:id`. */
   async deleteSession(id: string): Promise<void> {
-    await fetch(`${this.baseUrl()}/session/${id}`, {method: 'DELETE'});
+    await request(`${this.baseUrl()}/session/${id}`, 'DELETE');
   }
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
+import {LoopbackAppiumClient} from '../../lib/appium-client.js';
+import {loopbackUrl} from '../../lib/config.js';
 import type {GridEventBus} from '../../lib/event-bus.js';
 import {GridNode, matches, type AppiumClient} from '../../lib/node.js';
 import type {GridNodeConfig} from '../../lib/types.js';
@@ -90,6 +92,68 @@ describe('GridNode', () => {
     const res: any = await node.newSession({capabilities: {platformName: 'Fake'}});
     assert.equal(res.value.exception.message, 'boom');
     assert.equal(((await node.status()) as any).slots.filter((s: any) => s.session).length, 0);
+  });
+});
+
+describe('GridNode lifecycle edge cases', () => {
+  it('stays DRAINING after the drain completes and refuses new sessions', async () => {
+    const {node, fired} = setup();
+    await node.drain();
+    assert.equal(fired.filter((e) => e.name === 'node-drain-complete').length, 1);
+    await node.reconcile();
+    assert.equal(fired.filter((e) => e.name === 'node-drain-complete').length, 1);
+    assert.equal(((await node.status()) as any).availability, 'DRAINING');
+    const res: any = await node.newSession({capabilities: {platformName: 'Fake'}});
+    assert.ok(res.value.exception);
+  });
+
+  it('does not report a slot as busy while its session is still being created', async () => {
+    const {node, live} = setup();
+    let release!: () => void;
+    (node as any).appium.createSession = () =>
+      new Promise((resolve) => {
+        release = () => {
+          live.add('x');
+          resolve({status: 200, body: JSON.stringify({value: {sessionId: 'x', capabilities: {}}})});
+        };
+      });
+    const pending = node.newSession({capabilities: {platformName: 'Fake'}});
+    assert.equal(((await node.status()) as any).slots.filter((s: any) => s.session).length, 0);
+    release();
+    await pending;
+    assert.equal(((await node.status()) as any).slots.filter((s: any) => s.session).length, 1);
+  });
+
+  it('keeps sessions when the Appium session table is unavailable', async () => {
+    const {node} = setup();
+    await node.newSession({capabilities: {platformName: 'Fake'}});
+    (node as any).appium.filterActive = async () => {
+      throw new Error('unavailable');
+    };
+    await node.reconcile();
+    assert.equal(((await node.status()) as any).slots.filter((s: any) => s.session).length, 1);
+  });
+});
+
+describe('LoopbackAppiumClient', () => {
+  it('rejects instead of reporting every session ended when no driver was captured', async () => {
+    const client = new LoopbackAppiumClient(() => 'http://127.0.0.1:1');
+    assert.deepEqual([...(await client.filterActive([]))], []);
+    await assert.rejects(client.filterActive(['s1']), /unavailable/);
+  });
+});
+
+describe('loopbackUrl', () => {
+  const base = {port: 4723, basePath: '/wd/hub', secure: false};
+  it('uses loopback for wildcard addresses and the bound host otherwise', () => {
+    assert.equal(loopbackUrl({...base, host: ''}), 'http://127.0.0.1:4723/wd/hub');
+    assert.equal(loopbackUrl({...base, host: '0.0.0.0'}), 'http://127.0.0.1:4723/wd/hub');
+    assert.equal(loopbackUrl({...base, host: '::'}), 'http://[::1]:4723/wd/hub');
+    assert.equal(loopbackUrl({...base, host: '192.168.1.5'}), 'http://192.168.1.5:4723/wd/hub');
+    assert.equal(loopbackUrl({...base, host: 'fe80::1'}), 'http://[fe80::1]:4723/wd/hub');
+  });
+  it('switches to https when TLS is enabled', () => {
+    assert.equal(loopbackUrl({...base, host: '', secure: true}), 'https://127.0.0.1:4723/wd/hub');
   });
 });
 

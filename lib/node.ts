@@ -30,6 +30,7 @@ export class GridNode {
   private readonly slots: SlotInfo[];
   private registered = false;
   private draining = false;
+  private drainCompleted = false;
   private timers: NodeJS.Timeout[] = [];
 
   /**
@@ -91,8 +92,9 @@ export class GridNode {
       maxSessions: this.slots.length,
       slots: this.slots.map((slot) => ({
         id: {hostId: this.id, id: slot.id},
-        lastStarted: slot.session?.start ?? EPOCH,
-        session: slot.session && this.toGridSession(slot, slot.session),
+        // A slot still being created has no session id yet; report it as free
+        lastStarted: slot.session?.sessionId ? slot.session.start : EPOCH,
+        session: slot.session?.sessionId ? this.toGridSession(slot, slot.session) : null,
         stereotype: slot.stereotype,
       })),
       availability,
@@ -171,7 +173,7 @@ export class GridNode {
     }
     for (const slot of this.slots) {
       const session = slot.session;
-      if (session?.sessionId && !live.has(session.sessionId)) {
+      if (session?.sessionId && ids.includes(session.sessionId) && !live.has(session.sessionId)) {
         slot.session = null;
         await this.bus
           .fire('session-closed', {
@@ -186,10 +188,11 @@ export class GridNode {
           .catch(() => {});
       }
     }
-    if (this.draining && this.slots.every((s) => !s.session)) {
-      this.draining = false;
-      this.registered = false;
+    if (this.draining && !this.drainCompleted && this.slots.every((s) => !s.session)) {
+      // Stay in DRAINING for good: Appium keeps running, but the Grid has removed this node
+      this.drainCompleted = true;
       this.timers.forEach(clearInterval);
+      this.timers = [];
       await this.bus.fire('node-drain-complete', this.id).catch(() => {});
     }
   }

@@ -9,7 +9,8 @@ export function captureDriver(driver: unknown): void {
   driverRef = new WeakRef(driver as SessionHolder);
 }
 
-/** Ids of sessions currently alive in Appium; no commands are sent, so idle timers are not reset */
-export function activeSessionIds(): Set<string> {
-  return new Set(Object.keys(driverRef?.deref()?.sessions ?? {}));
+/** Ids of sessions alive in Appium, or null if the session table is unavailable. Sends no commands. */
+export function activeSessionIds(): Set<string> | null {
+  const sessions = driverRef?.deref()?.sessions;
+  return sessions && typeof sessions === 'object' ? new Set(Object.keys(sessions)) : null;
 }
