@@ -1,23 +1,13 @@
 import os from 'node:os';
 
+import {log} from '../common/logger.js';
+import type {AppiumClient, Availability, Caps, GridNodeConfig, SessionInfo, SlotInfo} from '../common/types.js';
 import type {GridEventBus} from './event-bus.js';
-import {log} from './logger.js';
-import type {Availability, Caps, GridNodeConfig, SessionInfo, SlotInfo} from './types.js';
 
 const EPOCH = '1970-01-01T00:00:00Z';
 const SESSION_TIMEOUT_MS = 300_000;
 const REGISTER_RETRY_MS = 10_000;
 const NOT_CREATED = 'org.openqa.selenium.SessionNotCreatedException';
-
-/** Minimal view of the local Appium server the node delegates to */
-export interface AppiumClient {
-  /** Creates a session; returns Appium's raw HTTP status and response body */
-  createSession(caps: Caps): Promise<{status: number; body: string}>;
-  /** Returns the subset of the given session ids that are still active in Appium */
-  filterActive(ids: string[]): Promise<Set<string>>;
-  /** Deletes the session in Appium */
-  deleteSession(id: string): Promise<void>;
-}
 
 /** Response body of `POST /se/grid/node/session`: either the created session or an exception. */
 export type NewSessionResult =

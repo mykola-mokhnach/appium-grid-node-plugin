@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {LoopbackAppiumClient} from '../../lib/appium-client.js';
-import {loopbackUrl} from '../../lib/config.js';
-import type {GridEventBus} from '../../lib/event-bus.js';
-import {GridNode, matches, type AppiumClient} from '../../lib/node.js';
-import type {GridNodeConfig} from '../../lib/types.js';
+import {LoopbackAppiumClient} from '../../lib/appium/client.js';
+import type {AppiumClient, GridNodeConfig} from '../../lib/common/types.js';
+import {loopbackUrl} from '../../lib/config/config.js';
+import type {GridEventBus} from '../../lib/grid/event-bus.js';
+import {GridNode, matches} from '../../lib/grid/node.js';
 
 const CONFIG: GridNodeConfig = {
   hubUrl: 'http://localhost:4444',

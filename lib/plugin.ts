@@ -2,13 +2,13 @@ import type {AppiumServer} from '@appium/types';
 import {BasePlugin} from 'appium/plugin.js';
 import type {Express} from 'express';
 
-import {LoopbackAppiumClient} from './appium-client.js';
-import {loopbackUrl, resolveConfig, type ServerAddress} from './config.js';
-import {captureDriver} from './driver-ref.js';
-import {GridEventBus} from './event-bus.js';
-import {log} from './logger.js';
-import {GridNode} from './node.js';
-import {mountNodeRoutes} from './routes.js';
+import {LoopbackAppiumClient} from './appium/client.js';
+import {captureDriver} from './appium/driver-ref.js';
+import {log} from './common/logger.js';
+import {loopbackUrl, resolveConfig, type ServerAddress} from './config/config.js';
+import {GridEventBus} from './grid/event-bus.js';
+import {GridNode} from './grid/node.js';
+import {mountNodeRoutes} from './grid/routes.js';
 
 const PLUGIN_NAME = 'grid-node';
 

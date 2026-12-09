@@ -1,6 +1,6 @@
 import os from 'node:os';
 
-import type {GridNodeConfig, Caps} from './types.js';
+import type {GridNodeConfig, Caps} from '../common/types.js';
 
 const DEFAULT_HUB = 'http://localhost:4444';
 

@@ -35,7 +35,7 @@
       "import": "./build/lib/index.js"
     },
     "./package.json": "./package.json",
-    "./build/lib/schema.js": "./build/lib/schema.js"
+    "./build/lib/config/schema.js": "./build/lib/config/schema.js"
   },
   "publishConfig": {
     "access": "public"
@@ -79,6 +79,6 @@
   "appium": {
     "pluginName": "grid-node",
     "mainClass": "GridNodePlugin",
-    "schema": "./build/lib/schema.js"
+    "schema": "./build/lib/config/schema.js"
   }
 }

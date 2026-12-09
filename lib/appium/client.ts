@@ -1,7 +1,6 @@
+import type {AppiumClient, Caps} from '../common/types.js';
 import {activeSessionIds} from './driver-ref.js';
 import {request} from './http.js';
-import type {AppiumClient} from './node.js';
-import type {Caps} from './types.js';
 
 /** Talks to the local Appium server over loopback HTTP, i.e. goes through the regular command pipeline */
 export class LoopbackAppiumClient implements AppiumClient {

@@ -1,6 +1,6 @@
 import {Publisher, Subscriber} from 'zeromq';
 
-import {log} from './logger.js';
+import {log} from '../common/logger.js';
 
 /** Callback invoked with the parsed JSON payload of a received event. */
 export type EventHandler = (data: unknown) => void;
