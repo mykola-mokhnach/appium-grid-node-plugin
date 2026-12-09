@@ -1,12 +1,9 @@
 import {type ChildProcess, execFile, spawn} from 'node:child_process';
-import {createWriteStream} from 'node:fs';
-import {access, mkdir, mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
-import {createServer} from 'node:net';
-import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
-import {pipeline} from 'node:stream/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+
+import {fs, net, tempDir, util} from 'appium/support.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -47,18 +44,15 @@ export function fakeCaps(appPath: string, extra: Record<string, unknown> = {}): 
 
 /** Whether a `java` binary can be run, which the Selenium hub needs. */
 export async function hasJava(): Promise<boolean> {
-  try {
-    await execFileAsync('java', ['-version']);
-    return true;
-  } catch {
-    return false;
-  }
+  return Boolean(await fs.which('java').catch(() => null));
 }
 
 /** Starts a standalone Grid hub on free ports and waits until it answers. */
 export async function startHub(): Promise<Hub> {
   const jar = await ensureSeleniumJar();
-  const [port, publishPort, subscribePort] = await freePorts(3);
+  const port = await freePort();
+  const publishPort = await freePort();
+  const subscribePort = await freePort();
   const proc = spawnProc('hub', 'java', [
     '-jar',
     jar,
@@ -86,10 +80,10 @@ export async function startAppium(
   stereotypes: Record<string, unknown>[],
   pluginArgs: Record<string, unknown> = {},
 ): Promise<AppiumServer> {
-  const dir = await mkdtemp(join(tmpdir(), 'grid-node-e2e-'));
-  const cleanup = () => rm(dir, {recursive: true, force: true});
+  const dir = await tempDir.openDir();
+  const cleanup = () => fs.rimraf(dir);
   const appiumHome = join(dir, 'home');
-  await mkdir(appiumHome);
+  await fs.mkdirp(appiumHome);
   const env = {...process.env, APPIUM_HOME: appiumHome};
   const appium = (...args: string[]) => execFileAsync(process.execPath, [APPIUM_BIN, ...args], {env});
   try {
@@ -101,11 +95,11 @@ export async function startAppium(
   }
 
   const appPath = join(dir, 'fake.app');
-  await writeFile(appPath, '<AppiumAUT><App/></AppiumAUT>');
-  const [port] = await freePorts(1);
+  await fs.writeFile(appPath, '<AppiumAUT><App/></AppiumAUT>');
+  const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const configPath = join(dir, 'appium.json');
-  await writeFile(
+  await fs.writeFile(
     configPath,
     JSON.stringify({
       server: {
@@ -154,7 +148,7 @@ export async function request(method: string, url: string, body?: unknown): Prom
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  return {status: res.status, body: parseBody(text)};
+  return {status: res.status, body: util.safeJsonParse(text)};
 }
 
 /** Polls `check` until it returns true, or throws after `timeoutMs`. */
@@ -172,14 +166,6 @@ export async function waitFor(check: () => Promise<boolean>, what: string, timeo
       throw new Error(`Timed out waiting for ${what}`);
     }
     await new Promise((r) => setTimeout(r, 250));
-  }
-}
-
-function parseBody(text: string): unknown {
-  try {
-    return text ? JSON.parse(text) : undefined;
-  } catch {
-    return text;
   }
 }
 
@@ -214,20 +200,8 @@ function spawnProc(name: string, command: string, args: string[], env: NodeJS.Pr
   };
 }
 
-async function freePorts(count: number): Promise<number[]> {
-  const servers = await Promise.all(
-    Array.from(
-      {length: count},
-      () =>
-        new Promise<ReturnType<typeof createServer>>((res) => {
-          const s = createServer();
-          s.listen(0, '127.0.0.1', () => res(s));
-        }),
-    ),
-  );
-  const ports = servers.map((s) => (s.address() as {port: number}).port);
-  await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
-  return ports;
+function freePort(): Promise<number> {
+  return net.getFreePort({host: '127.0.0.1'});
 }
 
 async function ensureSeleniumJar(): Promise<string> {
@@ -237,24 +211,17 @@ async function ensureSeleniumJar(): Promise<string> {
   const version = process.env.SELENIUM_VERSION ?? (await latestSeleniumVersion());
   const dir = join(ROOT, 'node_modules/.cache/grid-node-e2e');
   const jar = join(dir, `selenium-server-${version}.jar`);
-  if (
-    await access(jar).then(
-      () => true,
-      () => false,
-    )
-  ) {
+  if (await fs.exists(jar)) {
     return jar;
   }
-  await mkdir(dir, {recursive: true});
-  const res = await fetch(
-    `https://github.com/SeleniumHQ/selenium/releases/download/selenium-${version}/selenium-server-${version}.jar`,
-  );
-  if (!res.ok || !res.body) {
-    throw new Error(`Cannot download selenium-server ${version}: HTTP ${res.status}`);
-  }
+  await fs.mkdirp(dir);
   const tmp = `${jar}.part`;
-  await pipeline(res.body as any, createWriteStream(tmp));
-  await rename(tmp, jar);
+  await net.downloadFile(
+    `https://github.com/SeleniumHQ/selenium/releases/download/selenium-${version}/selenium-server-${version}.jar`,
+    tmp,
+    {isMetered: false},
+  );
+  await fs.rename(tmp, jar);
   return jar;
 }
 
