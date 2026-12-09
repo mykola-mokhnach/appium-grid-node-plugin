@@ -69,7 +69,7 @@
     "appium": "^4.1.0"
   },
   "peerDependencies": {
-    "appium": "^4.1.0"
+    "appium": "^4.0.0"
   },
   "typedoc": {
     "entryPoint": "./lib/plugin.ts"

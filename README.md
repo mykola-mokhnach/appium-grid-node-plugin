@@ -4,7 +4,7 @@ Appium plugin that registers the server as a **native Selenium Grid 4 node**, so
 Grid relay process (and its `config.toml`) is no longer needed.
 Background: [appium/appium#17984](https://github.com/appium/appium/issues/17984).
 
-> Status: spike. Verified against `selenium-server` 4.54.0 with Appium 4.1; see [limitations](docs/limitations.md).
+> Status: spike. Verified against `selenium-server` 4.54.0 with Appium 4.0 and 4.1; see [limitations](docs/limitations.md).
 
 ## Quick start
 

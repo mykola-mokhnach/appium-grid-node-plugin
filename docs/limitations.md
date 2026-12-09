@@ -2,7 +2,7 @@
 
 ## Verified
 
-Against `selenium-server` 4.54.0 with Appium 4.1 and the fake driver:
+Against `selenium-server` 4.54.0 with Appium 4.0.0 and 4.1.0 (the minimum supported is 4.0.0) and the fake driver:
 
 - hub mode, and a fully distributed Grid (separate event bus, sessions, queue, distributor and router)
   with a registration secret
