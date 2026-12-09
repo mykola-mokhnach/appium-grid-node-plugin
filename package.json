@@ -54,6 +54,7 @@
     "test": "node --enable-source-maps --test --test-force-exit --test-timeout=60000 \"./build/test/unit/**/*.spec.js\""
   },
   "dependencies": {
+    "ws": "^8.18.0",
     "zeromq": "^6.5.0"
   },
   "devDependencies": {
@@ -64,6 +65,7 @@
     "@appium/types": "^2.0.0-beta.5",
     "@types/express": "^5.0.3",
     "@types/node": "^26.1.2",
+    "@types/ws": "^8.5.0",
     "appium": "^4.1.0"
   },
   "peerDependencies": {

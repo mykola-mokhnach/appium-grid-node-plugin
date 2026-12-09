@@ -29,6 +29,14 @@ export function mountNodeRoutes(
     guarded(async (_req, res) => res.json(await node.status())),
   );
 
+  // Release the slot right after a session quit instead of waiting for the next heartbeat
+  frontRouter.delete(p('/session/:id'), (req, res, next) => {
+    if (node.isSessionOwner(String(req.params.id))) {
+      res.once('finish', () => void node.reconcile());
+    }
+    next();
+  });
+
   // Grid reads `value.node` from `/status`; extend Appium's own response rather than replace it
   frontRouter.get(p('/status'), async (_req, res, next) => {
     try {

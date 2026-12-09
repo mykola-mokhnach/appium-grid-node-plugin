@@ -7,6 +7,7 @@ import type {GridEventBus} from './event-bus.js';
 const EPOCH = '1970-01-01T00:00:00Z';
 const SESSION_TIMEOUT_MS = 300_000;
 const REGISTER_RETRY_MS = 10_000;
+const RECONCILE_PERIOD_MS = 5_000;
 const NOT_CREATED = 'org.openqa.selenium.SessionNotCreatedException';
 
 /** Response body of `POST /se/grid/node/session`: either the created session or an exception. */
@@ -17,7 +18,7 @@ export type NewSessionResult =
 /** A Grid 4 node backed by the local Appium server: owns slots, registration and session bookkeeping. */
 export class GridNode {
   readonly id = crypto.randomUUID();
-  private readonly slots: SlotInfo[];
+  private slots: SlotInfo[];
   private registered = false;
   private draining = false;
   private drainCompleted = false;
@@ -59,6 +60,7 @@ export class GridNode {
     this.bus.start();
     void this.announce();
     this.timers.push(setInterval(() => void this.announce(), REGISTER_RETRY_MS).unref());
+    this.timers.push(setInterval(() => void this.reconcile(), RECONCILE_PERIOD_MS).unref());
     this.timers.push(setInterval(() => void this.heartbeat(), this.config.heartbeatPeriodSec * 1000).unref());
   }
 
@@ -75,30 +77,15 @@ export class GridNode {
   /** Node status in the shape of Grid's `NodeStatus` */
   async status(): Promise<Record<string, unknown>> {
     await this.reconcile();
-    const availability: Availability = this.draining ? 'DRAINING' : 'UP';
-    return {
-      nodeId: this.id,
-      externalUri: this.config.nodeUri,
-      maxSessions: this.slots.length,
-      slots: this.slots.map((slot) => ({
-        id: {hostId: this.id, id: slot.id},
-        // A slot still being created has no session id yet; report it as free
-        lastStarted: slot.session?.sessionId ? slot.session.start : EPOCH,
-        session: slot.session?.sessionId ? this.toGridSession(slot, slot.session) : null,
-        stereotype: slot.stereotype,
-      })),
-      availability,
-      heartbeatPeriod: this.config.heartbeatPeriodSec * 1000,
-      sessionTimeout: SESSION_TIMEOUT_MS,
-      version: this.version,
-      osInfo: {arch: os.arch(), name: os.platform(), version: os.release()},
-    };
+    return this.snapshot();
   }
 
   /** Handles a Grid `CreateSessionRequest` by creating a session in the first free matching slot. */
   async newSession(request: {capabilities?: Caps; desiredCapabilities?: Caps}): Promise<NewSessionResult> {
     const caps = request.capabilities ?? request.desiredCapabilities ?? {};
-    const slot = this.draining ? undefined : this.slots.find((s) => !s.session && matches(s.stereotype, caps));
+    const slot = this.draining
+      ? undefined
+      : this.slots.find((s) => !s.session && !s.retired && matches(s.stereotype, caps));
     if (!slot) {
       return failure(`No free slot matches ${JSON.stringify(caps)}`);
     }
@@ -112,11 +99,12 @@ export class GridNode {
         slot.session = null;
         return failure(value?.message ?? `Appium responded with HTTP ${status}`);
       }
+      const responseBody = this.routeBidiThroughGrid(pending, value, body);
       Object.assign(pending, {sessionId: value.sessionId, capabilities: value.capabilities ?? caps});
       return {
         value: {
           sessionResponse: {
-            downstreamEncodedResponse: Buffer.from(body).toString('base64'),
+            downstreamEncodedResponse: Buffer.from(responseBody).toString('base64'),
             session: this.toGridSession(slot, pending),
           },
         },
@@ -134,6 +122,11 @@ export class GridNode {
   }
 
   /** True if the session runs on this node. */
+  /** Path of the session's BiDi endpoint on the local Appium server, if the session has one. */
+  getBidiPath(id: string): string | undefined {
+    return this.findSlot(id)?.session?.bidiPath;
+  }
+
   isSessionOwner(id: string): boolean {
     return Boolean(this.findSlot(id));
   }
@@ -152,6 +145,32 @@ export class GridNode {
     this.draining = true;
     await this.bus.fire('node-drain-started', await this.status()).catch(() => {});
     await this.reconcile();
+  }
+
+  /**
+   * Replaces the slots with the given stereotypes: matching slots are kept, new ones are added,
+   * and removed ones are retired once idle. Announces the change to the Grid.
+   */
+  async setStereotypes(stereotypes: Caps[]): Promise<void> {
+    const wanted = stereotypes.map((s) => JSON.stringify(s));
+    const next: SlotInfo[] = [];
+    for (const slot of this.slots) {
+      const idx = wanted.indexOf(JSON.stringify(slot.stereotype));
+      if (idx >= 0 && !slot.retired) {
+        wanted.splice(idx, 1);
+        next.push(slot);
+      } else if (slot.session) {
+        slot.retired = true;
+        next.push(slot);
+      }
+    }
+    for (const json of wanted) {
+      next.push({id: crypto.randomUUID(), stereotype: JSON.parse(json), session: null});
+    }
+    this.slots = next;
+    if (this.registered) {
+      await this.bus.fire('node-status', this.snapshot()).catch((e) => log.warn(e.message));
+    }
   }
 
   /** Frees slots whose sessions ended inside Appium (quit/timeout) and notifies the Grid */
@@ -178,6 +197,11 @@ export class GridNode {
           .catch(() => {});
       }
     }
+    const slotCount = this.slots.length;
+    this.slots = this.slots.filter((s) => !s.retired || s.session);
+    if (this.slots.length !== slotCount && this.registered) {
+      await this.bus.fire('node-status', this.snapshot()).catch(() => {});
+    }
     if (this.draining && !this.drainCompleted && this.slots.every((s) => !s.session)) {
       // Stay in DRAINING for good: Appium keeps running, but the Grid has removed this node
       this.drainCompleted = true;
@@ -185,6 +209,28 @@ export class GridNode {
       this.timers = [];
       await this.bus.fire('node-drain-complete', this.id).catch(() => {});
     }
+  }
+
+  /** Node status without syncing slots first */
+  private snapshot(): Record<string, unknown> {
+    const availability: Availability = this.draining ? 'DRAINING' : 'UP';
+    return {
+      nodeId: this.id,
+      externalUri: this.config.nodeUri,
+      maxSessions: this.slots.length,
+      slots: this.slots.map((slot) => ({
+        id: {hostId: this.id, id: slot.id},
+        // A slot still being created has no session id yet; report it as free
+        lastStarted: slot.session?.sessionId ? slot.session.start : EPOCH,
+        session: slot.session?.sessionId ? this.toGridSession(slot, slot.session) : null,
+        stereotype: slot.stereotype,
+      })),
+      availability,
+      heartbeatPeriod: this.config.heartbeatPeriodSec * 1000,
+      sessionTimeout: SESSION_TIMEOUT_MS,
+      version: this.version,
+      osInfo: {arch: os.arch(), name: os.platform(), version: os.release()},
+    };
   }
 
   private async announce(): Promise<void> {
@@ -197,6 +243,19 @@ export class GridNode {
     if (this.registered) {
       await this.bus.fire('node-heartbeat', await this.status()).catch((e) => log.warn(e.message));
     }
+  }
+
+  /** Points `webSocketUrl` at the Grid (the node relays it) and returns the adjusted response body. */
+  private routeBidiThroughGrid(session: SessionInfo, value: any, body: string): string {
+    const original = value.capabilities?.webSocketUrl;
+    if (typeof original !== 'string') {
+      return body;
+    }
+    const url = new URL(original);
+    session.bidiPath = url.pathname + url.search;
+    const grid = this.config.gridUrl.replace(/^http/, 'ws').replace(/\/$/, '');
+    value.capabilities.webSocketUrl = `${grid}/session/${value.sessionId}/se/bidi`;
+    return JSON.stringify({value});
   }
 
   private findSlot(id: string): SlotInfo | undefined {

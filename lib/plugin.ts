@@ -1,16 +1,19 @@
-import type {AppiumServer} from '@appium/types';
+import type {AppiumServer, WSServer} from '@appium/types';
 import {BasePlugin} from 'appium/plugin.js';
 import type {Express} from 'express';
 
 import {LoopbackAppiumClient} from './appium/client.js';
 import {captureDriver} from './appium/driver-ref.js';
 import {log} from './common/logger.js';
-import {loopbackUrl, resolveConfig, type ServerAddress} from './config/config.js';
+import type {Caps} from './common/types.js';
+import {loopbackUrl, readStereotypesFile, resolveConfig, type ServerAddress} from './config/config.js';
 import {GridEventBus} from './grid/event-bus.js';
 import {GridNode} from './grid/node.js';
 import {mountNodeRoutes} from './grid/routes.js';
+import {createBidiRelay} from './grid/websocket.js';
 
 const PLUGIN_NAME = 'grid-node';
+const STEREOTYPES_POLL_MS = 5_000;
 
 /** Registers this Appium server as a Selenium Grid 4 node (see README for options). */
 export class GridNodePlugin extends BasePlugin {
@@ -37,10 +40,16 @@ export class GridNodePlugin extends BasePlugin {
     };
     const config = resolveConfig(args, server);
 
-    const hubHost = new URL(config.hubUrl).hostname;
-    const bus = new GridEventBus(hubHost, config.publishPort, config.subscribePort, config.secret);
+    const bus = new GridEventBus(config.eventBusHost, config.publishPort, config.subscribePort, config.secret);
     const appium = new LoopbackAppiumClient(() => loopbackUrl(server));
     const node = new GridNode(config, bus, appium, 'appium');
+
+    // Grid's Router connects to `<node-uri>/session/:id/se/bidi`; relay it to Appium's own BiDi endpoint
+    const localWsOrigin = new URL(loopbackUrl(server)).origin.replace(/^http/, 'ws');
+    await httpServer.addWebSocketHandler(
+      `${basePath}/session/:sessionId/se/bidi`,
+      createBidiRelay(node, localWsOrigin) as unknown as WSServer,
+    );
 
     mountNodeRoutes(expressApp, httpServer.frontRouter, basePath, node, config.secret);
 
@@ -54,6 +63,27 @@ export class GridNodePlugin extends BasePlugin {
     } else {
       httpServer.once('listening', start);
     }
+    if (config.stereotypesFile) {
+      const watcher = watchStereotypes(
+        config.stereotypesFile,
+        config.stereotypes,
+        (list) => void node.setStereotypes(list),
+      );
+      httpServer.once('close', () => clearInterval(watcher));
+    }
     httpServer.once('close', () => void node.stop());
   }
+}
+
+/** Polls the stereotypes file; invalid or empty content is ignored so a bad edit cannot empty the node. */
+function watchStereotypes(path: string, initial: Caps[], onChange: (list: Caps[]) => void): NodeJS.Timeout {
+  let last = JSON.stringify(initial);
+  return setInterval(() => {
+    const list = readStereotypesFile(path);
+    if (list && JSON.stringify(list) !== last) {
+      last = JSON.stringify(list);
+      log.info(`Stereotypes changed (${list.length} slots)`);
+      onChange(list);
+    }
+  }, STEREOTYPES_POLL_MS).unref();
 }

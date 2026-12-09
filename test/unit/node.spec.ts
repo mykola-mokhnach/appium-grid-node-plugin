@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
+import {mkdtempSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {describe, it} from 'node:test';
 
 import {LoopbackAppiumClient} from '../../lib/appium/client.js';
 import type {AppiumClient, GridNodeConfig} from '../../lib/common/types.js';
-import {loopbackUrl} from '../../lib/config/config.js';
+import {loopbackUrl, readStereotypesFile} from '../../lib/config/config.js';
 import type {GridEventBus} from '../../lib/grid/event-bus.js';
 import {GridNode, matches} from '../../lib/grid/node.js';
 
 const CONFIG: GridNodeConfig = {
   hubUrl: 'http://localhost:4444',
+  gridUrl: 'http://localhost:4444',
+  eventBusHost: 'localhost',
   nodeUri: 'http://127.0.0.1:4723',
   stereotypes: [{platformName: 'Fake'}, {platformName: 'Fake'}],
   heartbeatPeriodSec: 30,
@@ -132,6 +137,53 @@ describe('GridNode lifecycle edge cases', () => {
     };
     await node.reconcile();
     assert.equal(((await node.status()) as any).slots.filter((s: any) => s.session).length, 1);
+  });
+});
+
+describe('GridNode.setStereotypes', () => {
+  const slotCount = async (node: GridNode) => ((await node.status()) as any).slots.length;
+
+  it('adds new slots and drops idle removed ones', async () => {
+    const {node} = setup();
+    await node.setStereotypes([{platformName: 'Fake'}, {platformName: 'Other'}, {platformName: 'Other'}]);
+    const slots = ((await node.status()) as any).slots;
+    assert.deepEqual(slots.map((s: any) => s.stereotype.platformName).sort(), ['Fake', 'Other', 'Other']);
+    await node.setStereotypes([{platformName: 'Other'}]);
+    assert.equal(await slotCount(node), 1);
+  });
+
+  it('keeps a busy slot until its session ends, without offering it to new sessions', async () => {
+    const {node, live} = setup();
+    const res: any = await node.newSession({capabilities: {platformName: 'Fake'}});
+    const id = res.value.sessionResponse.session.sessionId;
+    await node.setStereotypes([{platformName: 'Other'}]);
+    assert.equal(await slotCount(node), 2);
+    assert.ok(((await node.newSession({capabilities: {platformName: 'Fake'}})) as any).value.exception);
+    live.delete(id);
+    await node.reconcile();
+    assert.equal(await slotCount(node), 1);
+  });
+
+  it('announces the change once registered', async () => {
+    const {node, fired} = setup();
+    (node as any).registered = true;
+    await node.setStereotypes([{platformName: 'Other'}]);
+    assert.ok(fired.some((e) => e.name === 'node-status'));
+  });
+});
+
+describe('readStereotypesFile', () => {
+  it('returns null for missing, malformed or empty files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'grid-node-'));
+    const write = (name: string, content: string) => {
+      const path = join(dir, name);
+      writeFileSync(path, content);
+      return path;
+    };
+    assert.equal(readStereotypesFile(join(dir, 'missing.json')), null);
+    assert.equal(readStereotypesFile(write('bad.json', '{nope')), null);
+    assert.equal(readStereotypesFile(write('empty.json', '[]')), null);
+    assert.deepEqual(readStereotypesFile(write('ok.json', '[{"platformName":"Fake"}]')), [{platformName: 'Fake'}]);
   });
 });
 
