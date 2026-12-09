@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "outDir": "build",
+    "strict": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"]
+  },
+  "extends": "@appium/tsconfig/tsconfig.plugin.json",
+  "include": ["lib", "test"]
+}
