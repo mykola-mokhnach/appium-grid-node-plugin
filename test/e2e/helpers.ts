@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 
 import {fs, net, tempDir, util} from 'appium/support.js';
+import {waitForCondition} from 'asyncbox';
 
 const execFileAsync = promisify(execFile);
 
@@ -153,20 +154,11 @@ export async function request(method: string, url: string, body?: unknown): Prom
 
 /** Polls `check` until it returns true, or throws after `timeoutMs`. */
 export async function waitFor(check: () => Promise<boolean>, what: string, timeoutMs = 30_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      if (await check()) {
-        return;
-      }
-    } catch {
-      // not ready yet
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`Timed out waiting for ${what}`);
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
+  await waitForCondition(() => check().catch(() => false), {
+    waitMs: timeoutMs,
+    intervalMs: 250,
+    error: `Timed out waiting for ${what}`,
+  });
 }
 
 function fetchStatus(url: string): Promise<Response> {

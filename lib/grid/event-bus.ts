@@ -1,3 +1,4 @@
+import {util} from 'appium/support.js';
 import {Publisher, Subscriber} from 'zeromq';
 
 import {log} from '../common/logger.js';
@@ -45,7 +46,7 @@ export class GridEventBus {
 
   /** Publishes an event to the hub. */
   async fire(eventName: string, data: unknown): Promise<void> {
-    await this.pub.send([eventName, JSON.stringify(this.secret), crypto.randomUUID(), JSON.stringify(data)]);
+    await this.pub.send([eventName, JSON.stringify(this.secret), util.uuidV4(), JSON.stringify(data)]);
   }
 
   /** Closes both sockets and stops event dispatching. */

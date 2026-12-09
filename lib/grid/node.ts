@@ -1,5 +1,7 @@
 import os from 'node:os';
 
+import {util} from 'appium/support.js';
+
 import {log} from '../common/logger.js';
 import type {AppiumClient, Availability, Caps, GridNodeConfig, SessionInfo, SlotInfo} from '../common/types.js';
 import type {GridEventBus} from './event-bus.js';
@@ -17,7 +19,7 @@ export type NewSessionResult =
 
 /** A Grid 4 node backed by the local Appium server: owns slots, registration and session bookkeeping. */
 export class GridNode {
-  readonly id = crypto.randomUUID();
+  readonly id = util.uuidV4();
   private slots: SlotInfo[];
   private registered = false;
   private quitting = new Set<string>();
@@ -37,7 +39,7 @@ export class GridNode {
     private readonly appium: AppiumClient,
     private readonly version = 'unknown',
   ) {
-    this.slots = config.stereotypes.map((stereotype) => ({id: crypto.randomUUID(), stereotype, session: null}));
+    this.slots = config.stereotypes.map((stereotype) => ({id: util.uuidV4(), stereotype, session: null}));
   }
 
   /** True once the hub has acknowledged this node with `node-added`. */
@@ -180,7 +182,7 @@ export class GridNode {
       }
     }
     for (const json of wanted) {
-      next.push({id: crypto.randomUUID(), stereotype: JSON.parse(json), session: null});
+      next.push({id: util.uuidV4(), stereotype: JSON.parse(json), session: null});
     }
     this.slots = next;
     if (this.registered) {
