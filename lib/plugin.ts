@@ -38,7 +38,7 @@ export class GridNodePlugin extends BasePlugin {
       basePath,
       secure: Boolean(cliArgs.sslCertificatePath && cliArgs.sslKeyPath),
     };
-    const config = resolveConfig(args, server);
+    const config = await resolveConfig(args, server);
 
     const bus = new GridEventBus(config.eventBusHost, config.publishPort, config.subscribePort, config.secret);
     const appium = new LoopbackAppiumClient(() => loopbackUrl(server));
@@ -78,12 +78,13 @@ export class GridNodePlugin extends BasePlugin {
 /** Polls the stereotypes file; invalid or empty content is ignored so a bad edit cannot empty the node. */
 function watchStereotypes(path: string, initial: Caps[], onChange: (list: Caps[]) => void): NodeJS.Timeout {
   let last = JSON.stringify(initial);
-  return setInterval(() => {
-    const list = readStereotypesFile(path);
+  const poll = async () => {
+    const list = await readStereotypesFile(path);
     if (list && JSON.stringify(list) !== last) {
       last = JSON.stringify(list);
       log.info(`Stereotypes changed (${list.length} slots)`);
       onChange(list);
     }
-  }, STEREOTYPES_POLL_MS).unref();
+  };
+  return setInterval(() => void poll(), STEREOTYPES_POLL_MS).unref();
 }
