@@ -5,6 +5,11 @@ import {WebSocket} from 'ws';
 
 import {type AppiumServer, fakeCaps, type Hub, hasJava, request, startAppium, startHub, waitFor} from './helpers.js';
 
+interface Session {
+  sessionId: string;
+  capabilities: Record<string, any>;
+}
+
 const STEREOTYPE = {platformName: 'Fake', 'appium:automationName': 'Fake'};
 const javaAvailable = await hasJava();
 
@@ -28,12 +33,23 @@ describe('grid node plugin against a real Selenium Grid', {skip: !javaAvailable 
   };
   const busySlots = async () => (await gridNode())?.slots.filter((s) => s.session).length;
 
-  async function createSession(extra: Record<string, unknown> = {}) {
+  async function createSession(extra: Record<string, unknown> = {}): Promise<Session> {
     const {status, body} = await request('POST', `${hub.url}/session`, {
       capabilities: {alwaysMatch: fakeCaps(appium.appPath, extra)},
     });
     assert.equal(status, 200, JSON.stringify(body));
-    return body.value as {sessionId: string; capabilities: Record<string, any>};
+    return body.value as Session;
+  }
+
+  // Quits the session even when an assertion fails, so one failure does not cascade.
+  async function withSession(extra: Record<string, unknown>, body: (session: Session) => Promise<void>) {
+    const session = await createSession(extra);
+    try {
+      await body(session);
+    } finally {
+      await request('DELETE', `${hub.url}/session/${session.sessionId}`);
+    }
+    await waitFor(async () => (await busySlots()) === 0, 'the slot to be freed');
   }
 
   it('registers the node with its slots', async () => {
@@ -44,55 +60,53 @@ describe('grid node plugin against a real Selenium Grid', {skip: !javaAvailable 
   });
 
   it('serves a session through the Grid and frees the slot on quit', async () => {
-    const {sessionId, capabilities} = await createSession();
-    assert.equal(capabilities.platformName, 'Fake');
-    assert.equal(await busySlots(), 1);
+    await withSession({}, async ({sessionId, capabilities}) => {
+      assert.equal(capabilities.platformName, 'Fake');
+      assert.equal(await busySlots(), 1);
 
-    const source = await request('GET', `${hub.url}/session/${sessionId}/source`);
-    assert.equal(source.status, 200);
-    assert.match(source.body.value, /AppiumAUT/);
-
-    const quit = await request('DELETE', `${hub.url}/session/${sessionId}`);
-    assert.equal(quit.status, 200);
-    await waitFor(async () => (await busySlots()) === 0, 'the slot to be freed');
+      const source = await request('GET', `${hub.url}/session/${sessionId}/source`);
+      assert.equal(source.status, 200);
+      assert.match(source.body.value, /AppiumAUT/);
+    });
   });
 
   it('relays BiDi through the Grid', async () => {
-    const {sessionId, capabilities} = await createSession({webSocketUrl: true});
-    const wsUrl: string = capabilities.webSocketUrl;
-    assert.ok(wsUrl.startsWith(`ws://${new URL(hub.url).host}/session/${sessionId}`), wsUrl);
+    await withSession({webSocketUrl: true}, async ({sessionId, capabilities}) => {
+      const wsUrl: string = capabilities.webSocketUrl;
+      assert.ok(wsUrl.startsWith(`ws://${new URL(hub.url).host}/session/${sessionId}`), wsUrl);
 
-    const reply = await new Promise<any>((resolve, reject) => {
-      const ws = new WebSocket(wsUrl);
-      const timer = setTimeout(() => reject(new Error('no BiDi reply')), 15_000);
-      ws.on('open', () => ws.send(JSON.stringify({id: 1, method: 'session.status', params: {}})));
-      ws.on('message', (data) => {
-        clearTimeout(timer);
-        ws.close();
-        resolve(JSON.parse(data.toString()));
+      const reply = await new Promise<any>((resolve, reject) => {
+        const ws = new WebSocket(wsUrl);
+        const timer = setTimeout(() => {
+          reject(new Error('no BiDi reply'));
+          ws.terminate();
+        }, 15_000);
+        ws.on('open', () => ws.send(JSON.stringify({id: 1, method: 'session.status', params: {}})));
+        ws.on('message', (data) => resolve(JSON.parse(data.toString())));
+        ws.on('error', reject);
+        ws.on('close', () => clearTimeout(timer));
+        ws.on('message', () => ws.close());
       });
-      ws.on('error', reject);
+      assert.equal(reply.id, 1);
+      assert.equal(reply.type, 'success');
     });
-    assert.equal(reply.id, 1);
-    assert.equal(reply.type, 'success');
-
-    await request('DELETE', `${hub.url}/session/${sessionId}`);
-    await waitFor(async () => (await busySlots()) === 0, 'the slot to be freed');
   });
 
   it('drains the node once its running session ends', async () => {
     const {sessionId} = await createSession();
-    const node = await gridNode();
-    const drain = await fetch(`${hub.url}/se/grid/distributor/node/${node?.id}/drain`, {
-      method: 'POST',
-      headers: {'X-REGISTRATION-SECRET': ''},
-    });
-    assert.equal(drain.status, 200);
+    try {
+      const node = await gridNode();
+      const drain = await fetch(`${hub.url}/se/grid/distributor/node/${node?.id}/drain`, {
+        method: 'POST',
+        headers: {'X-REGISTRATION-SECRET': ''},
+      });
+      assert.equal(drain.status, 200);
 
-    const running = await request('GET', `${hub.url}/session/${sessionId}/source`);
-    assert.equal(running.status, 200, 'a running session survives the drain');
-
-    await request('DELETE', `${hub.url}/session/${sessionId}`);
+      const running = await request('GET', `${hub.url}/session/${sessionId}/source`);
+      assert.equal(running.status, 200, 'a running session survives the drain');
+    } finally {
+      await request('DELETE', `${hub.url}/session/${sessionId}`);
+    }
     await waitFor(async () => (await gridNode()) === undefined, 'the drained node to be removed');
   });
 });

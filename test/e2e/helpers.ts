@@ -1,6 +1,6 @@
 import {type ChildProcess, execFile, spawn} from 'node:child_process';
 import {createWriteStream} from 'node:fs';
-import {access, mkdir, mkdtemp, rename, writeFile} from 'node:fs/promises';
+import {access, mkdir, mkdtemp, rename, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
@@ -72,7 +72,7 @@ export async function startHub(): Promise<Hub> {
   ]);
   const url = `http://127.0.0.1:${port}`;
   try {
-    await waitFor(async () => (await fetch(`${url}/status`)).ok, 'the hub to start', 60_000);
+    await waitFor(async () => (await fetchStatus(url)).ok, 'the hub to start', 60_000);
   } catch (err) {
     await proc.stop();
     throw new Error(`${(err as Error).message}\n${proc.output()}`, {cause: err});
@@ -87,12 +87,18 @@ export async function startAppium(
   pluginArgs: Record<string, unknown> = {},
 ): Promise<AppiumServer> {
   const dir = await mkdtemp(join(tmpdir(), 'grid-node-e2e-'));
+  const cleanup = () => rm(dir, {recursive: true, force: true});
   const appiumHome = join(dir, 'home');
   await mkdir(appiumHome);
   const env = {...process.env, APPIUM_HOME: appiumHome};
   const appium = (...args: string[]) => execFileAsync(process.execPath, [APPIUM_BIN, ...args], {env});
-  await appium('driver', 'install', '--source=local', FAKE_DRIVER);
-  await appium('plugin', 'install', '--source=local', ROOT);
+  try {
+    await appium('driver', 'install', '--source=local', FAKE_DRIVER);
+    await appium('plugin', 'install', '--source=local', ROOT);
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
 
   const appPath = join(dir, 'fake.app');
   await writeFile(appPath, '<AppiumAUT><App/></AppiumAUT>');
@@ -123,12 +129,21 @@ export async function startAppium(
   );
   const proc = spawnProc('appium', process.execPath, [APPIUM_BIN, '--config', configPath], env);
   try {
-    await waitFor(async () => (await fetch(`${url}/status`)).ok, 'Appium to start', 60_000);
+    await waitFor(async () => (await fetchStatus(url)).ok, 'Appium to start', 60_000);
   } catch (err) {
     await proc.stop();
+    await cleanup();
     throw new Error(`${(err as Error).message}\n${proc.output()}`, {cause: err});
   }
-  return {...proc, url, appPath};
+  return {
+    ...proc,
+    url,
+    appPath,
+    stop: async () => {
+      await proc.stop();
+      await cleanup();
+    },
+  };
 }
 
 /** Sends a JSON request and returns the status with the parsed body. */
@@ -139,7 +154,7 @@ export async function request(method: string, url: string, body?: unknown): Prom
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  return {status: res.status, body: text ? JSON.parse(text) : undefined};
+  return {status: res.status, body: parseBody(text)};
 }
 
 /** Polls `check` until it returns true, or throws after `timeoutMs`. */
@@ -158,6 +173,18 @@ export async function waitFor(check: () => Promise<boolean>, what: string, timeo
     }
     await new Promise((r) => setTimeout(r, 250));
   }
+}
+
+function parseBody(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : undefined;
+  } catch {
+    return text;
+  }
+}
+
+function fetchStatus(url: string): Promise<Response> {
+  return fetch(`${url}/status`, {signal: AbortSignal.timeout(5_000)});
 }
 
 function spawnProc(name: string, command: string, args: string[], env: NodeJS.ProcessEnv = process.env): Proc {
