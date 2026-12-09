@@ -104,6 +104,7 @@ describe('GridNode lifecycle edge cases', () => {
   it('stays DRAINING after the drain completes and refuses new sessions', async () => {
     const {node, fired} = setup();
     await node.drain();
+    assert.equal(fired.find((e) => e.name === 'node-drain-started')?.data, node.id);
     assert.equal(fired.filter((e) => e.name === 'node-drain-complete').length, 1);
     await node.reconcile();
     assert.equal(fired.filter((e) => e.name === 'node-drain-complete').length, 1);

@@ -143,7 +143,7 @@ export class GridNode {
   /** Stops accepting sessions; fires `node-drain-complete` once the active ones have ended. */
   async drain(): Promise<void> {
     this.draining = true;
-    await this.bus.fire('node-drain-started', await this.status()).catch(() => {});
+    await this.bus.fire('node-drain-started', this.id).catch(() => {});
     await this.reconcile();
   }
 

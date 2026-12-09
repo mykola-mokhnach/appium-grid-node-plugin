@@ -24,10 +24,8 @@ export function mountNodeRoutes(
     }
   };
 
-  app.get(
-    p('/se/grid/node/status'),
-    guarded(async (_req, res) => res.json(await node.status())),
-  );
+  // Like Grid's own node, this one needs no secret (only the mutating/session routes do)
+  app.get(p('/se/grid/node/status'), async (_req, res) => res.json(await node.status()));
 
   // Release the slot right after a session quit instead of waiting for the next heartbeat
   frontRouter.delete(p('/session/:id'), (req, res, next) => {

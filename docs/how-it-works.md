@@ -1,6 +1,7 @@
 # How it works
 
-The Grid 4 node protocol is not documented; this plugin follows the Selenium Java sources.
+The Grid 4 node protocol is not documented; this plugin follows the Selenium Java sources. This page is an
+overview of how the plugin uses it; the full reference is in [Grid node protocol](grid-node-protocol.md).
 
 1. **Event bus (ZeroMQ pub/sub):** the node connects a `SUB` socket to the hub's publish port and a
    `PUB` socket to its subscribe port. A message has 4 frames: event name, JSON-encoded secret,

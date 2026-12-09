@@ -36,5 +36,6 @@ Each stereotype becomes one Grid slot, and sessions requested through the Grid s
 - [Grid setup](docs/grid-setup.md): hub and distributed Grids, registration secret
 - [BiDi through the Grid](docs/bidi.md)
 - [Draining a node](docs/draining.md)
-- [How it works](docs/how-it-works.md): the Grid node protocol as implemented here
+- [How it works](docs/how-it-works.md): how the plugin implements a node
+- [Grid node protocol](docs/grid-node-protocol.md): reference for the (undocumented) Grid 4 node protocol
 - [Verification and limitations](docs/limitations.md)
