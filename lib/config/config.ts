@@ -34,7 +34,8 @@ export function resolveConfig(args: Record<string, any>, server: ServerAddress):
   if (!stereotypes.length) {
     throw new Error('grid-node plugin requires at least one item in "stereotypes" (or "stereotypes-file")');
   }
-  const advertisedHost = !host || host === '0.0.0.0' || host === '::' ? os.hostname() : host;
+  const bound = !host || host === '0.0.0.0' || host === '::' ? os.hostname() : host;
+  const advertisedHost = bound.includes(':') && !bound.startsWith('[') ? `[${bound}]` : bound;
   const hubUrl: string = args.hub ?? process.env.GRID_NODE_HUB ?? DEFAULT_HUB;
   return {
     hubUrl,

@@ -20,6 +20,7 @@ export class GridNode {
   readonly id = crypto.randomUUID();
   private slots: SlotInfo[];
   private registered = false;
+  private quitting = new Set<string>();
   private draining = false;
   private drainCompleted = false;
   private timers: NodeJS.Timeout[] = [];
@@ -92,6 +93,7 @@ export class GridNode {
     // Reserve synchronously so concurrent requests can't take the same slot
     const pending: SessionInfo = {sessionId: '', capabilities: caps, start: new Date().toISOString()};
     slot.session = pending;
+    let createdId: string | undefined;
     try {
       const {status, body} = await this.appium.createSession(caps);
       const value = JSON.parse(body)?.value;
@@ -99,6 +101,7 @@ export class GridNode {
         slot.session = null;
         return failure(value?.message ?? `Appium responded with HTTP ${status}`);
       }
+      createdId = value.sessionId;
       const responseBody = this.routeBidiThroughGrid(pending, value, body);
       Object.assign(pending, {sessionId: value.sessionId, capabilities: value.capabilities ?? caps});
       return {
@@ -111,6 +114,10 @@ export class GridNode {
       };
     } catch (e) {
       slot.session = null;
+      if (createdId) {
+        // Don't leave an Appium session running that the Grid never learned about
+        await this.appium.deleteSession(createdId).catch(() => {});
+      }
       return failure((e as Error).message);
     }
   }
@@ -121,12 +128,19 @@ export class GridNode {
     return slot?.session ? this.toGridSession(slot, slot.session) : null;
   }
 
-  /** True if the session runs on this node. */
   /** Path of the session's BiDi endpoint on the local Appium server, if the session has one. */
   getBidiPath(id: string): string | undefined {
     return this.findSlot(id)?.session?.bidiPath;
   }
 
+  /** Records that a quit was requested, so the session's end is reported as `QUIT_COMMAND`, not `TIMEOUT`. */
+  noteQuit(id: string): void {
+    if (this.findSlot(id)) {
+      this.quitting.add(id);
+    }
+  }
+
+  /** True if the session runs on this node. */
   isSessionOwner(id: string): boolean {
     return Boolean(this.findSlot(id));
   }
@@ -136,6 +150,7 @@ export class GridNode {
     if (!this.findSlot(id)) {
       return;
     }
+    this.noteQuit(id);
     await this.appium.deleteSession(id).catch((e) => log.warn(`Failed to delete session ${id}: ${e.message}`));
     await this.reconcile();
   }
@@ -187,7 +202,7 @@ export class GridNode {
         await this.bus
           .fire('session-closed', {
             sessionId: session.sessionId,
-            reason: 'QUIT_COMMAND',
+            reason: this.quitting.delete(session.sessionId) ? 'QUIT_COMMAND' : 'TIMEOUT',
             nodeId: this.id,
             nodeUri: this.config.nodeUri,
             capabilities: session.capabilities,
@@ -251,8 +266,13 @@ export class GridNode {
     if (typeof original !== 'string') {
       return body;
     }
-    const url = new URL(original);
-    session.bidiPath = url.pathname + url.search;
+    try {
+      const url = new URL(original);
+      session.bidiPath = url.pathname + url.search;
+    } catch {
+      log.warn(`Leaving the unparsable webSocketUrl '${original}' as is`);
+      return body;
+    }
     const grid = this.config.gridUrl.replace(/^http/, 'ws').replace(/\/$/, '');
     value.capabilities.webSocketUrl = `${grid}/session/${value.sessionId}/se/bidi`;
     return JSON.stringify({value});

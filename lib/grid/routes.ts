@@ -1,3 +1,5 @@
+import {createHash, timingSafeEqual} from 'node:crypto';
+
 import type {Express, Request, Response, Router} from 'express';
 
 import type {GridNode} from './node.js';
@@ -14,8 +16,10 @@ export function mountNodeRoutes(
 ): void {
   const p = (path: string) => `${basePath}${path}`;
   const guarded = (handler: (req: Request, res: Response) => unknown) => async (req: Request, res: Response) => {
-    if ((req.get(SECRET_HEADER) ?? '') !== secret) {
-      return res.status(401).json({value: {error: 'unauthorized', message: 'Invalid registration secret'}});
+    if (!secretMatches(req.get(SECRET_HEADER) ?? '', secret)) {
+      return res
+        .status(401)
+        .json({value: {error: 'unknown error', message: 'Unauthorized access attempted to ', stacktrace: ''}});
     }
     try {
       return await handler(req, res);
@@ -30,6 +34,7 @@ export function mountNodeRoutes(
   // Release the slot right after a session quit instead of waiting for the next heartbeat
   frontRouter.delete(p('/session/:id'), (req, res, next) => {
     if (node.isSessionOwner(String(req.params.id))) {
+      node.noteQuit(String(req.params.id));
       res.once('finish', () => void node.reconcile());
     }
     next();
@@ -113,4 +118,10 @@ async function readJson(req: Request): Promise<any> {
     chunks.push(chunk as Buffer);
   }
   return JSON.parse(Buffer.concat(chunks).toString() || '{}');
+}
+
+/** Constant-time comparison; both sides are hashed first so their lengths do not leak. */
+function secretMatches(given: string, expected: string): boolean {
+  const digest = (v: string) => createHash('sha256').update(v).digest();
+  return timingSafeEqual(digest(given), digest(expected));
 }

@@ -122,7 +122,8 @@ to `<uri>/session/<id>/...`.
 ```
 
 `sessionId`, `reason` and `endTime` are required. `reason` is `QUIT_COMMAND`, `TIMEOUT`,
-`NODE_REMOVED` or `NODE_RESTARTED`.
+`NODE_REMOVED` or `NODE_RESTARTED`. This plugin sends `QUIT_COMMAND` for a session that received a quit and
+`TIMEOUT` for any other end, such as an idle timeout.
 
 ## Registration and liveness
 

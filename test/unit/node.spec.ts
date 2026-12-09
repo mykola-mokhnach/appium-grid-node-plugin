@@ -6,7 +6,7 @@ import {describe, it} from 'node:test';
 
 import {LoopbackAppiumClient} from '../../lib/appium/client.js';
 import type {AppiumClient, GridNodeConfig} from '../../lib/common/types.js';
-import {loopbackUrl, readStereotypesFile} from '../../lib/config/config.js';
+import {loopbackUrl, readStereotypesFile, resolveConfig} from '../../lib/config/config.js';
 import type {GridEventBus} from '../../lib/grid/event-bus.js';
 import {GridNode, matches} from '../../lib/grid/node.js';
 
@@ -138,6 +138,72 @@ describe('GridNode lifecycle edge cases', () => {
     };
     await node.reconcile();
     assert.equal(((await node.status()) as any).slots.filter((s: any) => s.session).length, 1);
+  });
+});
+
+describe('GridNode session creation edge cases', () => {
+  const bidiResponse = (webSocketUrl: string) => ({
+    status: 200,
+    body: JSON.stringify({value: {sessionId: 's1', capabilities: {webSocketUrl}}}),
+  });
+
+  it('rewrites webSocketUrl to the Grid and remembers the Appium BiDi path', async () => {
+    const {node} = setup();
+    (node as any).appium.createSession = async () => bidiResponse('ws://10.0.0.5:4723/bidi/s1?x=1');
+    const res: any = await node.newSession({capabilities: {platformName: 'Fake'}});
+    const body = JSON.parse(Buffer.from(res.value.sessionResponse.downstreamEncodedResponse, 'base64').toString());
+    assert.equal(body.value.capabilities.webSocketUrl, 'ws://localhost:4444/session/s1/se/bidi');
+    assert.equal(node.getBidiPath('s1'), '/bidi/s1?x=1');
+  });
+
+  it('keeps the session when webSocketUrl cannot be parsed', async () => {
+    const {node, live} = setup();
+    (node as any).appium.createSession = async () => {
+      live.add('s1');
+      return bidiResponse('not a url');
+    };
+    const res: any = await node.newSession({capabilities: {platformName: 'Fake'}});
+    assert.equal(res.value.sessionResponse.session.sessionId, 's1');
+    assert.equal(node.getBidiPath('s1'), undefined);
+  });
+
+  it('deletes the Appium session when handling its creation fails afterwards', async () => {
+    const {node, live} = setup();
+    live.add('s1');
+    (node as any).appium.createSession = async () => bidiResponse('ws://10.0.0.5:4723/bidi/s1');
+    (node as any).routeBidiThroughGrid = () => {
+      throw new Error('boom');
+    };
+    const res: any = await node.newSession({capabilities: {platformName: 'Fake'}});
+    assert.equal(res.value.exception.message, 'boom');
+    assert.ok(!live.has('s1'));
+    assert.equal(((await node.status()) as any).slots.filter((s: any) => s.session).length, 0);
+  });
+});
+
+describe('session-closed reasons', () => {
+  it('reports QUIT_COMMAND for a quit and TIMEOUT otherwise', async () => {
+    const {node, fired, live} = setup();
+    const quit: any = await node.newSession({capabilities: {platformName: 'Fake'}});
+    const idle: any = await node.newSession({capabilities: {platformName: 'Fake'}});
+    const quitId = quit.value.sessionResponse.session.sessionId;
+    const idleId = idle.value.sessionResponse.session.sessionId;
+    node.noteQuit(quitId);
+    live.delete(quitId);
+    live.delete(idleId);
+    await node.reconcile();
+    const reasonOf = (id: string) =>
+      fired.find((e) => e.name === 'session-closed' && e.data.sessionId === id)?.data.reason;
+    assert.equal(reasonOf(quitId), 'QUIT_COMMAND');
+    assert.equal(reasonOf(idleId), 'TIMEOUT');
+  });
+});
+
+describe('resolveConfig', () => {
+  it('brackets an IPv6 address in the default node-uri', () => {
+    const server = {host: 'fe80::1', port: 4723, basePath: '', secure: false};
+    const config = resolveConfig({stereotypes: [{platformName: 'Fake'}]}, server);
+    assert.equal(config.nodeUri, 'http://[fe80::1]:4723');
   });
 });
 

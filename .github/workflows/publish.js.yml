@@ -59,10 +59,8 @@ jobs:
           dist_tag="$(node -p "require('semver').prerelease('$NEW_VERSION')?.[0] ?? ''")"
           echo "NPM_DIST_TAG=$dist_tag" >> "$GITHUB_ENV"
         name: Derive npm dist-tag from released version
-      # semantic-release only bumps package.json (npmPublish: false in release.config.mjs);
-      # the actual publish happens below from a staged, bundled copy of the package so that
-      # published node_modules never include devDependencies. Skipped when there was no release.
-      # zeromq downloads/compiles its native binary on install, so it must not be bundled.
+      # semantic-release only bumps the version; the bundle is published here when there was a release.
+      # zeromq fetches its native binary on install, so it must stay unbundled.
       - uses: appium/appium-workflows/.github/actions/publish-npm-bundle@main
         if: env.PREV_VERSION != env.NEW_VERSION
         with:
