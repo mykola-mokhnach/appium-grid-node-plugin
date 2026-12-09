@@ -1,4 +1,4 @@
-# appium-grid-node-plugin
+# @appium/grid-node-plugin
 
 Appium plugin that registers the server as a **native Selenium Grid 4 node**, so the separate
 Grid relay process (and its `config.toml`) is no longer needed.
@@ -9,7 +9,7 @@ Background: [appium/appium#17984](https://github.com/appium/appium/issues/17984)
 ## Quick start
 
 ```bash
-appium plugin install --source=npm appium-grid-node-plugin
+appium plugin install --source=npm @appium/grid-node-plugin
 appium --use-plugins=grid-node --config appium.json
 ```
 
