@@ -1,0 +1,39 @@
+// Architecture of @appium/grid-node-plugin. Each component owns the files in `metadata.paths`;
+// each `a -> b` below ALLOWS a to import b.
+model {
+  appium-grid-node-plugin = container '@appium/grid-node-plugin' {
+    appium = component 'appium' {
+      description 'Talks to the local Appium server: loopback HTTP client and access to its in-process session table.'
+      metadata { paths 'lib/appium/**' }
+    }
+    common = component 'common' {
+      description 'Shared types, the Appium client interface and the logger. Depends on nothing else here.'
+      metadata { paths 'lib/common/**' }
+    }
+    config = component 'config' {
+      description 'Reads plugin options, environment variables and the stereotypes file into a node config.'
+      metadata { paths 'lib/config/**' }
+    }
+    grid = component 'grid' {
+      description 'The Selenium Grid 4 node: event bus, node state and slots, HTTP routes and the BiDi relay.'
+      metadata { paths 'lib/grid/**' }
+    }
+    index = component 'index.ts' {
+      description 'Package entry point; exports the plugin class.'
+      metadata { paths 'lib/index.ts' }
+    }
+    plugin = component 'plugin.ts' {
+      description 'The Appium plugin: wires config, the Grid node and the server routes together.'
+      metadata { paths 'lib/plugin.ts' }
+    }
+  }
+
+  appium-grid-node-plugin.appium -> appium-grid-node-plugin.common
+  appium-grid-node-plugin.config -> appium-grid-node-plugin.common
+  appium-grid-node-plugin.grid -> appium-grid-node-plugin.common
+  appium-grid-node-plugin.index -> appium-grid-node-plugin.plugin
+  appium-grid-node-plugin.plugin -> appium-grid-node-plugin.appium
+  appium-grid-node-plugin.plugin -> appium-grid-node-plugin.common
+  appium-grid-node-plugin.plugin -> appium-grid-node-plugin.config
+  appium-grid-node-plugin.plugin -> appium-grid-node-plugin.grid
+}
