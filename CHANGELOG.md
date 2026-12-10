@@ -1,3 +1,9 @@
+## [1.0.1](https://github.com/mykola-mokhnach/appium-grid-node-plugin/compare/v1.0.0...v1.0.1) (2026-12-10)
+
+### Miscellaneous Chores
+
+* check the architecture with archward ([#3](https://github.com/mykola-mokhnach/appium-grid-node-plugin/issues/3)) ([6f7a0ed](https://github.com/mykola-mokhnach/appium-grid-node-plugin/commit/6f7a0ed239fe42207ece60e2a16237334fbcc482))
+
 ## 1.0.0 (2026-12-09)
 
 ### Features
