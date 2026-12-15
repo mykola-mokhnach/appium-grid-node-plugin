@@ -1,3 +1,9 @@
+## [1.0.2](https://github.com/mykola-mokhnach/appium-grid-node-plugin/compare/v1.0.1...v1.0.2) (2026-12-15)
+
+### Miscellaneous Chores
+
+* declare the install script policy of the dependencies ([#4](https://github.com/mykola-mokhnach/appium-grid-node-plugin/issues/4)) ([c0022c6](https://github.com/mykola-mokhnach/appium-grid-node-plugin/commit/c0022c6327e0874a31a8e1971451cb752824853f))
+
 ## [1.0.1](https://github.com/mykola-mokhnach/appium-grid-node-plugin/compare/v1.0.0...v1.0.1) (2026-12-10)
 
 ### Miscellaneous Chores
